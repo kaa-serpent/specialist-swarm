@@ -239,7 +239,7 @@ function langOf(s){
 /* ---------- état ---------- */
 let S;
 function reset(){
-  S={nodes:new Map(),particles:[],bubbles:[],rings:[],dust:[],fx:[],clock:0,search:0,fetch:0,langs:new Set(),t0:null,running:false,scouts:0,es:null,runId:null,report:null,done:false};
+  S={nodes:new Map(),particles:[],bubbles:[],rings:[],dust:[],fx:[],rc:{},clock:0,search:0,fetch:0,langs:new Set(),t0:null,running:false,scouts:0,es:null,runId:null,report:null,done:false};
   $("feed").replaceChildren(); ["sAgents","sSearch","sFetch","sLang"].forEach(i=>$(i).textContent="0");
   phase=-1; PHASES.forEach((_,i)=>$("ph-"+i).className="ph"); $("clock").textContent="00:00";
 }
@@ -254,16 +254,16 @@ const rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const PAD={l:70,r:70,t:150,b:105};
 const wp1=()=>[rnd(PAD.l,Math.max(PAD.l+1,W-PAD.r)),rnd(PAD.t,Math.max(PAD.t+1,H-PAD.b))];
 const wayPoint=(from)=>{let best=wp1();if(!from)return best;for(let i=0;i<2;i++){const c=wp1();if(Math.hypot(c[0]-from.x,c[1]-from.y)>Math.hypot(best[0]-from.x,best[1]-from.y))best=c;}return best;};
-const TINT=["#22d3ee","#38bdf8","#2dd4bf","#818cf8"];
+const TINT=["#22d3ee","#38bdf8","#2dd4bf","#818cf8"],VTINT=["#34d399","#2dd4bf","#4ade80","#a3e635","#5eead4","#86efac"];
 const SKIN="#fde7cf";
 
 function addNode(thread,role,name){
   if(S.nodes.has(thread))return S.nodes.get(thread);
-  const dir=S.nodes.get("main"),isDir=role==="coordinator",idx=role==="scout"?S.scouts++:0;
+  const dir=S.nodes.get("main"),isDir=role==="coordinator";S.rc=S.rc||{};const idx=S.rc[role]=(S.rc[role]??-1)+1;
   const n={thread,role,name,idx,x:isDir?W/2:(dir?dir.x:W/2),y:isDir?H*.38:(dir?dir.y+55:H/2),z:isDir?0:80,
     born:performance.now(),state:"running",search:0,fetch:0,pulse:0,boost:0,done:false,lang:null,
     mode:isDir?"fly":"run",face:1,phase:Math.random()*6,pause:0,emote:"",emoteUntil:0,lean:0,
-    col:role==="scout"?TINT[idx%TINT.length]:COL[role],sp:rnd(150,215),dustT:0,hx:0,hy:0};
+    col:role==="scout"?TINT[idx%TINT.length]:role==="verifier"?VTINT[idx%VTINT.length]:COL[role],sp:rnd(150,215),dustT:0,hx:0,hy:0};
   [n.wx,n.wy]=wayPoint();
   S.nodes.set(thread,n);S.rings.push({x:n.x,y:n.y,r:10,max:90,col:COL[role],a:1});
   $("sAgents").textContent=S.nodes.size;return n;
@@ -407,7 +407,7 @@ function drawChar(n,now){
   ctx.restore();
   // étiquette, émote, validation
   ctx.textAlign="center";ctx.textBaseline="middle";
-  const lab=LABEL[n.role]+(n.role==="scout"&&n.lang?` · ${n.lang}`:""),cnt=(n.search||n.fetch)?`  🔎${n.search} 📄${n.fetch}`:"";
+  const lab=LABEL[n.role]+(n.role==="scout"&&n.lang?` · ${n.lang}`:(S.rc[n.role]>1&&n.role!=="scout"?` #${n.idx+1}`:"")),cnt=(n.search||n.fetch)?`  🔎${n.search} 📄${n.fetch}`:"";
   ctx.font="700 11px ui-sans-serif,system-ui";const w=ctx.measureText(lab+cnt).width+14;
   ctx.fillStyle="rgba(6,8,24,.72)";ctx.strokeStyle=hex2rgba(col,.55);ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(n.x-w/2,n.y+11,w,18,9);ctx.fill();ctx.stroke();
   ctx.fillStyle="#fff";ctx.fillText(lab+cnt,n.x,n.y+20.5);
@@ -649,8 +649,8 @@ function runMock(){
   // 3 scouts finissent vers 17 s, le 4e traîne jusqu'à 31 s -> fouet
   for(let k=0;k<3;k++)at(17000+k*300,()=>{mh({t:"status",state:"idle",thread:"s"+k,role:"scout"});mh({t:"reply",from:"s"+k,role:"scout",text:"Scout terminé : 15 sources"});});
   at(31000,()=>{mh({t:"status",state:"idle",thread:"s3",role:"scout"});mh({t:"reply",from:"s3",role:"scout",text:"Scout terminé : 15 sources (enfin)"});});
-  [["extractor","Extracteur",31500],["verifier","Vérificateur",33000],["analyst","Analyste Marché",34500],["scorer","Scoreur",34800]].forEach(([r,n,t])=>at(t,()=>{mh({t:"spawn",thread:r,agent:n,role:r});mh({t:"delegate",to:r,role:r,text:"À toi"});}));
-  at(38500,()=>{["extractor","verifier","analyst","scorer"].forEach(r=>mh({t:"status",state:"idle",thread:r,role:r}));
+  [["extractor","Extracteur",31500],["verifier","Vérificateur",33000],["verifier","Vérificateur",33250],["verifier","Vérificateur",33500],["verifier","Vérificateur",33750],["analyst","Analyste Marché",34500],["scorer","Scoreur",34800]].forEach(([r,n,t],i)=>{const th=r==="verifier"?"v"+Math.round((t-33000)/250):r;at(t,()=>{mh({t:"spawn",thread:th,agent:n,role:r});mh({t:"delegate",to:th,role:r,text:"À toi"});});});
+  at(38500,()=>{[["extractor","extractor"],["v0","verifier"],["v1","verifier"],["v2","verifier"],["v3","verifier"],["analyst","analyst"],["scorer","scorer"]].forEach(([th,r])=>mh({t:"status",state:"idle",thread:th,role:r}));
     handle({t:"done",files:[],report:null,elapsed:39,ranking:[{rank:1,title:"Prix de catalogue US de 10 sets",score:93,category:"prix",region:"États-Unis",status:"confirmé",summary:"Maquette de démonstration."}]});});
 }
 

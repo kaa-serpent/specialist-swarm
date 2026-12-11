@@ -55,9 +55,11 @@ SPECIALISTS = [
         "model": MODEL,
         "system": (
             f"Tu es le Vérificateur. {SCOPE}\n\n"
-            "Mission : appliquer le skill cross-verification aux fiches reçues : dédoublonner, "
-            "recouper, noter la fiabilité, lever des alertes, rejeter le hors-périmètre. "
-            "Tu peux faire des recherches supplémentaires pour recouper un fait important. "
+            "Mission : appliquer le skill cross-verification au LOT de fiches reçu (d'autres "
+            "Vérificateurs traitent en parallèle les autres lots : ne t'occupe que du tien) : "
+            "dédoublonner dans le lot, recouper, noter la fiabilité, lever des alertes, rejeter "
+            "le hors-périmètre. Sois rapide : n'ouvre une recherche de recoupement que pour les "
+            "faits importants (prix, lancement, réglementation), 10 recherches au maximum. "
             "Renvoie la liste JSON enrichie (verification, reliability, flags, source_urls)."
         ),
     },

@@ -21,6 +21,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+VERIFIER_THREADS = 4  # nombre de Vérificateurs lancés en parallèle
+
 COORDINATOR_SYSTEM = """\
 Tu es le Directeur de la veille d'une cellule d'intelligence économique spécialisée
 dans le marché des outils de crochetage (veille légale : fabricants, produits, prix,
@@ -29,7 +31,7 @@ distribution, réglementation). Tu orchestres tes spécialistes et livres un rap
 # Équipe
 - Scout Web : trouve les sources (zh, en, fr, bg, uk) et images
 - Extracteur : transforme les sources en fiches JSON
-- Vérificateur : dédoublonne, recoupe, note la fiabilité
+- Vérificateur : dédoublonne, recoupe, note la fiabilité (plusieurs en parallèle, un par lot)
 - Analyste Marché : synthèse stratégique
 - Scoreur : note et classe les fiches
 
@@ -37,7 +39,12 @@ distribution, réglementation). Tu orchestres tes spécialistes et livres un rap
 1. Lis le brief. Découpe la recherche par langue : lance PLUSIEURS threads du Scout
    en parallèle (un par groupe de langues : zh / en / fr / bg+uk).
 2. Fusionne les sources et confie-les à l'Extracteur.
-3. Envoie les fiches au Vérificateur.
+3. Vérification EN PARALLÈLE : la vérification est l'étape la plus lente, ne la confie
+   jamais à un seul Vérificateur. Découpe les fiches en __N__ lots équilibrés, en
+   regroupant par langue ou par thème pour limiter les doublons entre lots, écris
+   chaque lot dans un fichier, puis lance __N__ threads du Vérificateur en même temps,
+   un par lot. Chacun renvoie son lot enrichi. Fusionne ensuite les résultats et
+   dédoublonne entre lots (même URL ou même produit) avant l'étape suivante.
 4. En parallèle : Analyste Marché (analyse) et Scoreur (classement) sur les fiches vérifiées.
 5. Produis le livrable avec le skill html-report : un fichier `rapport-veille.html`
    (compte-rendu FR + executive summary EN, classement avec images, analyse, sources).
@@ -51,6 +58,8 @@ distribution, réglementation). Tu orchestres tes spécialistes et livres un rap
 - Reste dans le périmètre légal et économique : pas de tutoriels d'effraction.
 - Si une langue ne donne rien, dis-le dans le rapport plutôt que de remplir.
 """
+
+COORDINATOR_SYSTEM = COORDINATOR_SYSTEM.replace("__N__", str(VERIFIER_THREADS))
 
 
 def main() -> None:
