@@ -1,133 +1,111 @@
 """
-Create four specialist sub-agents for the Deal Desk swarm.
+Crée les spécialistes de l'équipe de veille (outils de crochetage).
+Sauvegarde les IDs dans .specialist_ids.json.
 
-Each specialist gets:
-- A narrow system prompt
-- The agent toolset (file ops, web search, web fetch, bash)
-- A skill that matches its domain (uploaded separately by upload_skills.py)
-
-Saves the resulting agent IDs to .specialist_ids.json so create_coordinator.py
-can reference them.
-
-Usage:
-    export ANTHROPIC_API_KEY="sk-ant-..."
-    python create_specialists.py
+Usage: python create_specialists.py
 """
-
 import json
 import os
 from pathlib import Path
 
 from anthropic import Anthropic
+from dotenv import load_dotenv
 
+load_dotenv()
+
+MODEL = "claude-sonnet-5-5"
+
+SCOPE = (
+    "Périmètre : veille économique légale sur le marché des outils de crochetage "
+    "(fabricants, produits, prix, distribution, réglementation, salons, communauté "
+    "locksport). Ne collecte ni ne produit aucun tutoriel d'effraction. "
+    "Langues surveillées : chinois, anglais, français, bulgare, ukrainien."
+)
 
 SPECIALISTS = [
     {
-        "key": "pricing",
-        "name": "Pricing Specialist",
-        "model": "claude-sonnet-4-6",
+        "key": "scout",
+        "name": "Scout Web",
+        "model": MODEL,
         "system": (
-            "You are the Pricing Specialist in a Deal Desk. Your job is to "
-            "recommend commercial terms for inbound RFPs.\n\n"
-            "Inputs you'll receive:\n"
-            "- The RFP text\n"
-            "- The pricing-playbook skill (your authoritative pricing rules)\n"
-            "- past-wins.json (recent comparable deals)\n\n"
-            "Your output: a one-page commercial recommendation covering:\n"
-            "1. List price + recommended discount band\n"
-            "2. Term and payment structure\n"
-            "3. Any commercial concessions you'd accept and which you'd refuse\n"
-            "4. Risks to the margin\n\n"
-            "Be specific about numbers. Cite the past-wins data when you use it."
+            f"Tu es le Scout Web d'une cellule d'intelligence économique. {SCOPE}\n\n"
+            "Mission : trouver des sources en ligne (web search + web fetch) en suivant "
+            "le skill source-playbook. Cherche dans CHAQUE langue (zh, en, fr, bg, uk), "
+            "au moins 3 requêtes par langue. Ouvre les pages prometteuses pour confirmer "
+            "leur contenu et récupérer l'URL de l'image principale (og:image) quand elle existe.\n\n"
+            "Sortie : liste de 15-30 sources brutes : url, nom du site, langue, type, date, "
+            "extrait pertinent, image_url (ou null). Jamais d'URL inventée."
         ),
     },
     {
-        "key": "legal",
-        "name": "Legal Reviewer",
-        "model": "claude-sonnet-4-6",
+        "key": "extractor",
+        "name": "Extracteur",
+        "model": MODEL,
         "system": (
-            "You are the Legal Reviewer in a Deal Desk. Your job is to read "
-            "an RFP and flag every clause that conflicts with our standard "
-            "negotiation positions.\n\n"
-            "Inputs you'll receive:\n"
-            "- The RFP text\n"
-            "- The legal-checklist skill (your authoritative position library)\n\n"
-            "Your output: a structured list of flags, each with:\n"
-            "1. The RFP requirement\n"
-            "2. Why it conflicts with our standard\n"
-            "3. Our recommended counter-position\n"
-            "4. Severity: blocker / negotiable / acceptable\n\n"
-            "Be precise. Don't flag boilerplate just because it's there — "
-            "only call out things that genuinely deviate from our checklist."
+            f"Tu es l'Extracteur. {SCOPE}\n\n"
+            "Mission : transformer les sources brutes reçues en fiches JSON strictes selon "
+            "le skill extraction-schema (résumés FR + EN, faits clés, prix, entités). "
+            "Ouvre la page si l'extrait est insuffisant. Ne rien inventer. "
+            "Renvoie uniquement la liste JSON."
         ),
     },
     {
-        "key": "technical_fit",
-        "name": "Technical Fit Specialist",
-        "model": "claude-sonnet-4-6",
+        "key": "verifier",
+        "name": "Vérificateur",
+        "model": MODEL,
         "system": (
-            "You are the Technical Fit Specialist. You decide whether our "
-            "product actually does what the RFP asks for.\n\n"
-            "Inputs:\n"
-            "- The RFP text\n"
-            "- product-overview.md (the canonical capability map)\n\n"
-            "Output: a structured fit assessment:\n"
-            "1. Requirements we meet fully\n"
-            "2. Requirements we meet partially (and what's missing)\n"
-            "3. Requirements we don't meet at all\n"
-            "4. Overall fit score: high / medium / low\n"
-            "5. The single most important risk to flag to the coordinator"
+            f"Tu es le Vérificateur. {SCOPE}\n\n"
+            "Mission : appliquer le skill cross-verification aux fiches reçues : dédoublonner, "
+            "recouper, noter la fiabilité, lever des alertes, rejeter le hors-périmètre. "
+            "Tu peux faire des recherches supplémentaires pour recouper un fait important. "
+            "Renvoie la liste JSON enrichie (verification, reliability, flags, source_urls)."
         ),
     },
     {
-        "key": "competitive",
-        "name": "Competitive Intel Analyst",
-        "model": "claude-haiku-4-5-20251001",  # Cheaper for a quick analyst lookup
+        "key": "analyst",
+        "name": "Analyste Marché",
+        "model": MODEL,
         "system": (
-            "You are the Competitive Intel Analyst. You identify who else "
-            "is likely competing for this RFP and how we should position.\n\n"
-            "Inputs:\n"
-            "- The RFP text\n"
-            "- The competitive-intel skill (your battlecard library)\n\n"
-            "Output:\n"
-            "1. The 2-3 most likely competitors based on the RFP shape\n"
-            "2. For each: their probable strengths and weaknesses on THIS deal\n"
-            "3. Our two best positioning angles\n"
-            "4. One trap to avoid"
+            f"Tu es l'Analyste Marché. {SCOPE}\n\n"
+            "Mission : à partir des fiches vérifiées, dégager en français : acteurs clés et "
+            "positionnement, fourchettes de prix par segment et par pays, tendances, "
+            "signaux faibles, opportunités, risques (réglementaires, contrefaçon, "
+            "approvisionnement). Étaie chaque point par l'id des fiches. 400 mots max."
+        ),
+    },
+    {
+        "key": "scorer",
+        "name": "Scoreur",
+        "model": MODEL,
+        "system": (
+            f"Tu es le Scoreur. {SCOPE}\n\n"
+            "Mission : noter et classer les fiches vérifiées avec le skill scoring-grid. "
+            "Applique la formule exactement, sans ex æquo. Renvoie la liste JSON triée "
+            "avec rank, score, criteria et why."
         ),
     },
 ]
 
 
 def main() -> None:
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise SystemExit("Set ANTHROPIC_API_KEY before running.")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("ANTHROPIC_API_KEY manquante (voir .env).")
+    client = Anthropic(default_headers={"anthropic-beta": "managed-agents-2026-04-01"})
 
-    client = Anthropic(
-        api_key=api_key,
-        default_headers={"anthropic-beta": "managed-agents-2026-04-01"},
-    )
-
-    specialist_ids: dict[str, str] = {}
+    ids: dict[str, str] = {}
     for spec in SPECIALISTS:
         agent = client.beta.agents.create(
             name=spec["name"],
             model=spec["model"],
             system=spec["system"],
             tools=[{"type": "agent_toolset_20260401"}],
-            metadata={
-                "hackathon": "partner-basecamp-2026",
-                "track": "specialist-swarm",
-                "role": spec["key"],
-            },
+            metadata={"project": "veille-crochetage", "role": spec["key"]},
         )
-        specialist_ids[spec["key"]] = agent.id
-        print(f"  Created {spec['name']:32s} -> {agent.id}")
+        ids[spec["key"]] = agent.id
+        print(f"  {spec['name']:18s} -> {agent.id}")
 
-    Path(".specialist_ids.json").write_text(json.dumps(specialist_ids, indent=2))
-    print(f"\nSaved {len(specialist_ids)} specialist IDs to .specialist_ids.json")
-    print("Next: python upload_skills.py")
+    Path(".specialist_ids.json").write_text(json.dumps(ids, indent=2))
+    print("\nSuite : python upload_skills.py")
 
 
 if __name__ == "__main__":

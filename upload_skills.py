@@ -16,86 +16,70 @@ from pathlib import Path
 
 from anthropic import Anthropic
 from anthropic.lib import files_from_dir
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
-# Map skill directory name → specialist key that should get it
-SKILL_TO_SPECIALIST = {
-    "pricing-playbook": "pricing",
-    "legal-checklist":  "legal",
-    "competitive-intel": "competitive",
+# skill -> agents (clés de .specialist_ids.json, ou "coordinator")
+SKILL_TO_AGENTS = {
+    "source-playbook":    ["scout"],
+    "extraction-schema":  ["scout", "extractor"],
+    "cross-verification": ["verifier"],
+    "scoring-grid":       ["scorer"],
+    "html-report":        ["coordinator"],
 }
 
 
 def main() -> None:
     if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise SystemExit("Set ANTHROPIC_API_KEY before running.")
+        raise SystemExit("ANTHROPIC_API_KEY manquante (voir .env).")
+    if not Path(".specialist_ids.json").exists() or not Path(".coordinator_id").exists():
+        raise SystemExit("Lance d'abord create_specialists.py puis create_coordinator.py.")
 
-    specialist_ids_path = Path(".specialist_ids.json")
-    if not specialist_ids_path.exists():
-        raise SystemExit("Run create_specialists.py first.")
-    specialist_ids = json.loads(specialist_ids_path.read_text())
+    agent_ids = json.loads(Path(".specialist_ids.json").read_text())
+    agent_ids["coordinator"] = Path(".coordinator_id").read_text().strip()
 
     client = Anthropic()
 
-    # List existing custom skills so we can detect and reuse any prior uploads.
-    # Skills API enforces unique display_title, so retrying with the same title
-    # would otherwise fail. Idempotent retry is essential for hackathon dev loops.
-    print("Checking for existing skills...")
-    existing_by_title: dict[str, str] = {}
-    for page in client.beta.skills.list(source="custom"):
-        existing_by_title[page.display_title] = page.id
-
+    # display_title est unique côté API : on réutilise les skills déjà uploadés.
+    existing = {s.display_name: s.id for s in client.beta.skills.list(source="custom")}
     uploaded: dict[str, str] = {}
 
-    for skill_name, specialist_key in SKILL_TO_SPECIALIST.items():
+    for skill_name, targets in SKILL_TO_AGENTS.items():
         skill_dir = Path("skills") / skill_name
         if not (skill_dir / "SKILL.md").exists():
-            print(f"  Skipping {skill_name} — no SKILL.md found")
+            print(f"  skip {skill_name}: pas de SKILL.md")
             continue
 
-        display_title = skill_name.replace("-", " ").title()
-
-        # 1. Upload the skill (or reuse if one already exists with this title)
-        if display_title in existing_by_title:
-            skill_id = existing_by_title[display_title]
-            print(f"Reusing existing skill: {skill_name} ({skill_id})")
-            uploaded[skill_name] = skill_id
+        title = skill_name.replace("-", " ").title()
+        if title in existing:
+            skill_id = existing[title]
+            print(f"Skill réutilisé : {skill_name} ({skill_id})")
         else:
-            print(f"Uploading skill: {skill_name}...")
-            skill = client.beta.skills.create(
-                display_title=display_title,
-                files=files_from_dir(str(skill_dir)),
+            skill_id = client.beta.skills.create(
+                display_name=title, files=files_from_dir(str(skill_dir))
+            ).id
+            print(f"Skill uploadé : {skill_name} -> {skill_id}")
+        uploaded[skill_name] = skill_id
+
+        for key in targets:
+            agent_id = agent_ids[key]
+            current = client.beta.agents.retrieve(agent_id)
+            attached = [sk.model_dump(exclude_none=True) for sk in (current.skills or [])]
+            if any(sk.get("skill_id") == skill_id for sk in attached):
+                print(f"  {key}: déjà attaché")
+                continue
+            client.beta.agents.update(
+                agent_id,
+                version=current.version,
+                skills=attached
+                + [{"type": "custom", "skill_id": skill_id, "version": "latest"}],
             )
-            uploaded[skill_name] = skill.id
-            print(f"  -> {skill.id}")
-
-        # 2. Attach to the matching specialist by updating its skills array
-        specialist_id = specialist_ids[specialist_key]
-        skill_id = uploaded[skill_name]
-        print(f"  attaching to specialist `{specialist_key}` ({specialist_id})...")
-
-        current = client.beta.agents.retrieve(specialist_id)
-        # Avoid duplicate attachment on re-run
-        already_attached = any(
-            s.get("skill_id") == skill_id for s in (current.skills or [])
-        )
-        if already_attached:
-            print(f"  already attached ✓ (skipping)")
-            continue
-
-        new_skills = list(current.skills or []) + [
-            {"type": "custom", "skill_id": skill_id, "version": "latest"}
-        ]
-        client.beta.agents.update(
-            specialist_id,
-            version=current.version,
-            skills=new_skills,
-        )
-        print(f"  attached ✓")
+            print(f"  {key}: attaché")
 
     Path(".skill_ids.json").write_text(json.dumps(uploaded, indent=2))
-    print(f"\nUploaded {len(uploaded)} skills and attached them to specialists.")
-    print("Next: python run_deal_desk.py")
+    print("\nSuite : python setup_environment.py puis python run_veille.py")
 
 
 if __name__ == "__main__":
