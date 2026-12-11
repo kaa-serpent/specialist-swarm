@@ -33,6 +33,18 @@ cp .env.example .env        # puis renseigner ANTHROPIC_API_KEY (jamais commité
 
 Résultats dans `outputs/` : `rapport-veille.html`, `ranking.json`, `coordinator-transcript.txt`.
 
+## Application web (visuelle)
+
+```bash
+.venv/bin/python server.py        # puis ouvrir http://127.0.0.1:8000
+```
+
+- **Lancer la veille** : brief → les agents apparaissent en direct (nœuds, délégations, requêtes qui flottent, flux d'événements, compteurs, phases) puis une galerie du classement avec images, scores et lien vers le rapport HTML complet.
+- **Rejouer la dernière session** : rediffuse une session terminée, accélérée, **sans coût** (idéal pour une démo). `http://127.0.0.1:8000/?demo=1` la lance automatiquement.
+- **Maquette hors-ligne** : `http://127.0.0.1:8000/?mock=1` joue une session scénarisée locale (aucune API).
+- **Rapports précédents** : un clic rouvre la galerie d'un ancien run.
+- Le serveur n'écoute qu'en local (127.0.0.1) : la clé API reste côté serveur, jamais envoyée au navigateur.
+
 ## Personnaliser
 - Sources, langues, requêtes : `skills/source-playbook/SKILL.md`
 - Critères et pondérations du classement : `skills/scoring-grid/SKILL.md`
