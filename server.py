@@ -106,8 +106,8 @@ def drive(run: Run, message: str | None, coordinator_name: str) -> None:
     client = Anthropic(timeout=60.0)
     sid = run.session_id
     try:
-        run.emit(t="spawn", thread="main", agent=coordinator_name, role="coordinator", at=time.time())
-        run.emit(t="status", state="running", thread="main", role="coordinator", at=time.time())
+        run.emit(t="spawn", thread="main", agent=coordinator_name, role="coordinator", at=0)
+        run.emit(t="status", state="running", thread="main", role="coordinator", at=0)
         if message:
             client.beta.sessions.events.send(
                 sid, events=[{"type": "user.message", "content": [{"type": "text", "text": message}]}]
